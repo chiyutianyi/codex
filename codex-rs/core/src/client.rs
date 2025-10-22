@@ -206,7 +206,11 @@ impl ModelClient {
             self.summary,
         );
 
-        let include: Vec<String> = if reasoning.is_some() {
+        // ByteDance GPT doesn't support encrypted content parameter
+        let is_bytedance = self.provider.name.eq_ignore_ascii_case("ByteDance") ||
+                          self.provider.name.eq_ignore_ascii_case("byted");
+
+        let include: Vec<String> = if reasoning.is_some() && !is_bytedance {
             vec!["reasoning.encrypted_content".to_string()]
         } else {
             vec![]

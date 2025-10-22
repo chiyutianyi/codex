@@ -107,7 +107,16 @@ impl ModelProviderInfo {
         client: &'a reqwest::Client,
         auth: &Option<CodexAuth>,
     ) -> crate::error::Result<reqwest::RequestBuilder> {
-        let effective_auth = if let Some(secret_key) = &self.experimental_bearer_token {
+        // ByteDance 内部接口支持通过查询参数 `ak` 认证；当发现 BYTED_GPT_AK 存在时，优先使用查询参数认证并禁用 Bearer 头。
+        let ak_present = (self.name.eq_ignore_ascii_case("ByteDance") || self.name.eq_ignore_ascii_case("byted"))
+            && std::env::var("BYTED_GPT_AK")
+                .ok()
+                .filter(|v| !v.trim().is_empty())
+                .is_some();
+
+        let effective_auth = if ak_present {
+            None
+        } else if let Some(secret_key) = &self.experimental_bearer_token {
             Some(CodexAuth::from_api_key(secret_key))
         } else {
             match self.api_key() {
@@ -159,7 +168,19 @@ impl ModelProviderInfo {
         } else {
             "https://api.openai.com/v1"
         };
-        let query_string = self.get_query_string();
+        // 构造查询字符串，必要时附加 ByteDance 的 ak 参数
+        let mut query_string = self.get_query_string();
+        if self.name.eq_ignore_ascii_case("ByteDance") || self.name.eq_ignore_ascii_case("byted") {
+            if let Ok(ak) = std::env::var("BYTED_GPT_AK")
+                && !ak.trim().is_empty()
+            {
+                query_string = if query_string.is_empty() {
+                    format!("?ak={ak}")
+                } else {
+                    format!("{query_string}&ak={ak}")
+                };
+            }
+        }
         let base_url = self
             .base_url
             .clone()
@@ -307,6 +328,44 @@ pub fn built_in_model_providers() -> HashMap<String, ModelProviderInfo> {
                 stream_max_retries: None,
                 stream_idle_timeout_ms: None,
                 requires_openai_auth: true,
+            },
+        ),
+        (
+            "byted",
+            P {
+                name: "ByteDance".into(),
+                // Default to the internal ByteDance Responses API.
+                // Can be overridden at runtime via BYTED_GPT_ENDPOINT.
+                base_url: Some(
+                    std::env::var("BYTED_GPT_ENDPOINT")
+                        .ok()
+                        .filter(|v| !v.trim().is_empty())
+                        .unwrap_or_else(|| {
+                            "https://search.bytedance.net/gpt/openapi/online".to_string()
+                        }),
+                ),
+                // Read API key from environment; do NOT hardcode credentials.
+                env_key: None,
+                env_key_instructions: None,
+                experimental_bearer_token: None,
+                wire_api: WireApi::Responses,
+                query_params: None,
+                // Forward CLI version for observability parity.
+                http_headers: Some(
+                    [
+                        ("Content-Type".to_string(), "application/json".to_string()),
+                        ("version".to_string(), env!("CARGO_PKG_VERSION").to_string()),
+                    ]
+                    .into_iter()
+                    .collect(),
+                ),
+                // Unknown required headers; users can add via config.toml `env_http_headers` if needed.
+                env_http_headers: None,
+                // Use global defaults for retry/timeout unless overridden in config.toml.
+                request_max_retries: None,
+                stream_max_retries: None,
+                stream_idle_timeout_ms: None,
+                requires_openai_auth: false,
             },
         ),
         (BUILT_IN_OSS_MODEL_PROVIDER_ID, create_oss_provider()),

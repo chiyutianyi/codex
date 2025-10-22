@@ -116,6 +116,47 @@ wire_api = "responses"
 
 Export your key before launching Codex: `export AZURE_OPENAI_API_KEY=…`
 
+
+#### ByteDance 模型提供方示例（内部 Responses API）
+
+ByteDance 内部接口与 OpenAI Responses API 形态相近，但由于我们无法访问官方规范页面，以下配置以可扩展方式提供占位，支持后续调整：
+
+```toml
+# 推荐在顶层设置你希望使用的模型与 Provider
+model_provider = "byted"
+# 这里的模型名保持与现有配置一致（如 gpt-4o / gpt-5-codex），后续可根据 ByteDance 实际模型名称调整
+model = "gpt-4o"
+
+[model_providers.byted]
+# 友好显示名称
+name = "ByteDance"
+# 默认会使用 https://search.bytedance.net/gpt/openapi/online 并在末尾追加 /responses；
+# 如需覆盖，导出 BYTED_GPT_ENDPOINT 环境变量即可。
+# 例如：BYTED_GPT_ENDPOINT = "https://search.bytedance.net/gpt/openapi/online"
+# 注意：不要写 /responses，这部分由 Codex 自动追加
+base_url = "${BYTED_GPT_ENDPOINT}"
+# 所需凭证从环境变量读取，避免硬编码
+env_key = "BYTED_GPT_API_KEY"
+# 使用 Responses 线协议以对齐 SSE 流式输出
+wire_api = "responses"
+
+# 如接口要求额外头或 query 参数，可在此扩展：
+# http_headers = { "X-Workspace" = "example" }
+# env_http_headers = { "X-Workspace" = "BYTED_WORKSPACE" }
+# query_params = { api-version = "2025-xx-xx" }
+```
+
+运行前准备：
+
+```bash
+export BYTED_GPT_API_KEY="<你的密钥>"
+# 如需自定义 Endpoint（否则使用默认）：
+export BYTED_GPT_ENDPOINT="https://search.bytedance.net/gpt/openapi/online"
+
+# 启动时选择 Provider（也可写入 ~/.codex/config.toml）：
+codex --config model_provider="byted" --config model="gpt-4o"
+```
+
 #### Per-provider network tuning
 
 The following optional settings control retry behaviour and streaming idle timeouts **per model provider**. They must be specified inside the corresponding `[model_providers.<id>]` block in `config.toml`. (Older releases accepted top‑level keys; those are now ignored.)
